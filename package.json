@@ -18,8 +18,11 @@
     "watchapp": {
       "watchface": false
     },
+    "capabilities": [
+      "configurable"
+    ],
     "messageKeys": [
-      "dummy"
+      "config"
     ],
     "resources": {
       "media": [
