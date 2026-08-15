@@ -1,12 +1,12 @@
 {
   "name": "ref-timer",
-  "author": "MakeAwesomeHappen",
+  "author": "Brian Barrow",
   "version": "1.0.0",
   "keywords": ["pebble-app"],
   "private": true,
   "dependencies": {},
   "pebble": {
-    "displayName": "ref-timer",
+    "displayName": "Soccer Timer",
     "uuid": "b6463512-17ac-471f-b77b-4ed5b0ee3be8",
     "projectType": "moddable",
     "sdkVersion": "3",
@@ -22,7 +22,14 @@
       "dummy"
     ],
     "resources": {
-      "media": []
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "file": "images/menu_icon.png",
+          "menuIcon": true
+        }
+      ]
     }
   }
 }
