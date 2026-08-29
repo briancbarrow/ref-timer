@@ -98,6 +98,21 @@ rediscovered:
   wrong after the app is killed. State is written to `device.keyValue` on every
   change and restored on launch, so a period survives the watch opening another
   app mid-match.
+- **The clock is phase-locked to the RTC second.** Deriving elapsed from wall
+  time is necessary but not sufficient: `startedAt = Date.now()` puts the
+  displayed value's own flip point at an arbitrary millisecond offset, and
+  resuming folds a fractional pause into `pausedTotal`, moving it again. Every
+  moment the clock is built from goes through `snapped()`, so those offsets are
+  always whole seconds. The redraw is then driven by
+  `watch.addEventListener("secondchange", ...)` — the firmware's
+  `tick_timer_service`, which re-derives its delay from `Date.now() % 1000` on
+  every tick and so cannot accumulate drift. `setInterval(tick, 1000)` counted
+  from app launch instead and was never re-aligned, so the repaint landed
+  anywhere in the second *after* the value changed, and Pebble timers can fire
+  early, so the offset wandered. That was the "reads fast against the
+  scoreboard, but behaves once I have paused it at least once" bug: pausing on
+  the whistle happened to re-phase the app against an operator stopping and
+  starting on the same whistle.
 - **`device` is a host global**, not an importable module. Importing
   `embedded:provider/builtin` throws `SyntaxError: import default not found`,
   and importing `embedded:storage/key-value` is explicitly blocked — use

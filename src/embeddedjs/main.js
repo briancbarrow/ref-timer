@@ -80,7 +80,32 @@ function restore() {
 
 	({ state, presetIndex, periodSeconds, startedAt, pausedTotal, pausedAt,
 		warned, finalWarned, ended } = saved);
+
+	// A period written by a build that did not snap the clock carries a
+	// fractional offset. Re-snapping moves the elapsed time by under half a
+	// second, which nobody can see, and buys back the phase lock for the rest of
+	// the period rather than only from the next one on.
+	startedAt = snapped(startedAt);
+	pausedTotal = snapped(pausedTotal);
+	if (pausedAt)
+		pausedAt = snapped(pausedAt);
+
 	return true;
+}
+
+// Every moment the clock is built from is snapped to a whole second, so
+// startedAt and pausedTotal are always exact multiples of 1000ms. That makes
+// the timer's own second boundary land on the RTC second boundary, which is the
+// edge the firmware's "secondchange" event fires just after and the edge a
+// scoreboard operator's stopwatch ticks on.
+//
+// Without this the boundary sat at `startedAt % 1000` past each wall second --
+// an arbitrary offset that the redraw could not be aligned to, and that moved
+// again on every pause because resuming folded a fractional number of
+// milliseconds into pausedTotal. That is the whole of the "sometimes faster,
+// sometimes slower, but fine once I have paused it once" drift.
+function snapped(ms = Date.now()) {
+	return Math.round(ms / 1000) * 1000;
 }
 
 function elapsedSeconds() {
@@ -163,19 +188,7 @@ function resetTo(index) {
 	draw(true);
 }
 
-function tick() {
-	if (state === PAUSED) {
-		const now = Date.now();
-		if (now - lastReminderAt >= PAUSE_REMINDER_SECONDS * 1000) {
-			lastReminderAt = now;
-			Vibes.shortPulse();
-		}
-		return;
-	}
-
-	if (state !== RUNNING)
-		return;
-
+function checkAlerts() {
 	const remaining = remainingSeconds();
 
 	if (!warned && remaining <= WARNING_SECONDS) {
@@ -203,6 +216,32 @@ function tick() {
 		watch.light(true);
 		save();
 	}
+}
+
+// Driven by the firmware's second tick rather than by setInterval.
+//
+// setInterval fired every 1000ms counted from app launch and was never
+// re-aligned, so the redraw landed at an arbitrary offset -- up to a full
+// second -- after the clock's value had actually changed, and Pebble's timers
+// can fire early (Moddable's own watch code carries a 50ms guard for exactly
+// that), so the offset wandered over the course of a half. That is why the app
+// read fast against a scoreboard at some moments and slow at others.
+//
+// "secondchange" is the firmware's tick_timer_service. It fires just after each
+// RTC second and re-computes its own delay from `Date.now() % 1000` every time,
+// so it cannot accumulate drift. Since the clock is now snapped to whole
+// seconds, that RTC second is also the moment the displayed value changes: the
+// redraw and the value it draws are on the same edge. This is the same
+// self-rephasing scheme pebble-timer-plus uses in prv_app_timer_callback.
+function tick() {
+	const now = Date.now();
+
+	if (state === RUNNING)
+		checkAlerts();
+	else if (state === PAUSED && now - lastReminderAt >= PAUSE_REMINDER_SECONDS * 1000) {
+		lastReminderAt = now;
+		Vibes.shortPulse();
+	}
 
 	draw();
 }
@@ -222,11 +261,11 @@ const button = new Button({
 		}
 
 		if ("select" === which) {
-			const now = Date.now();
+			const now = snapped();
 			if (state === RUNNING) {
 				state = PAUSED;
 				pausedAt = now;
-				lastReminderAt = now;
+				lastReminderAt = Date.now();
 			}
 			else if (state === PAUSED) {
 				state = RUNNING;
@@ -256,8 +295,12 @@ const button = new Button({
 	}
 });
 
-if (restore())
+if (restore()) {
+	// Without this a relaunch into a paused period buzzes at once, because
+	// lastReminderAt is still 0 from module init.
+	lastReminderAt = Date.now();
 	console.log(`resumed at ${formatClock(remainingSeconds())}`);
+}
 
-setInterval(tick, 1000);
+watch.addEventListener("secondchange", tick);
 draw(true);
